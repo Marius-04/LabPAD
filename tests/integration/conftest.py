@@ -19,6 +19,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 API_PORT = 8011
 GATEWAY_PORT = 8013
+CATALOG_PORT = 8012
 CONSUMER_QUEUES = ["inventory", "notifications"]
 
 
@@ -36,6 +37,7 @@ def _load_dotenv() -> dict[str, str]:
 DOTENV = _load_dotenv()
 DATABASE_URL = os.environ.get("DATABASE_URL") or DOTENV.get("DATABASE_URL", "")
 AMQP_URL = os.environ.get("AMQP_URL") or DOTENV.get("AMQP_URL", "")
+REDIS_URL = os.environ.get("REDIS_URL") or DOTENV.get("REDIS_URL", "redis://localhost:6379/0")
 
 
 def _port_open(port: int) -> bool:
@@ -45,9 +47,9 @@ def _port_open(port: int) -> bool:
 
 
 def pytest_collection_modifyitems(config, items):
-    if _port_open(5432) and _port_open(5672) and DATABASE_URL and AMQP_URL:
+    if _port_open(5432) and _port_open(5672) and _port_open(6379) and DATABASE_URL and AMQP_URL:
         return
-    skip = pytest.mark.skip(reason="infra not running: docker compose up -d postgres rabbitmq (and create .env)")
+    skip = pytest.mark.skip(reason="infra not running: make infra (postgres, rabbitmq, redis) and create .env")
     for item in items:
         if "integration" in item.keywords:
             item.add_marker(skip)
@@ -103,10 +105,35 @@ class Stack:
                          "OUTBOX_POLL_INTERVAL_MS": "50", "FAIL_POINT": "none", "DEDUP": "on",
                          "PYTHONUNBUFFERED": "1", "PYTHONPATH": str(ROOT / "src"),
                          "GATEWAY_URL": f"http://localhost:{GATEWAY_PORT}", "GATEWAY_FAULTS_ENABLED": "true",
-                         "GATEWAY_ATTEMPT_TIMEOUT_MS": "500", "GATEWAY_TOTAL_BUDGET_MS": "2000"}
+                         "GATEWAY_ATTEMPT_TIMEOUT_MS": "500", "GATEWAY_TOTAL_BUDGET_MS": "2000",
+                         "REDIS_URL": REDIS_URL, "CATALOG_URL": f"http://localhost:{CATALOG_PORT}",
+                         "CATALOG_FAULTS_ENABLED": "true", "RESILIENCE_MODE": "on"}
         self.gateway: Proc | None = None
+        self.catalog: Proc | None = None
+
+    def _wait_http(self, url: str, what: str):
+        def ready():
+            try:
+                return httpx.get(url, timeout=1).status_code == 200
+            except httpx.HTTPError:
+                return False
+        wait_until(ready, 30, what=what)
+
+    def start_catalog(self, **env) -> Proc:
+        proc = Proc("catalog", [sys.executable, "-m", "uvicorn", "pad.catalog.app:app",
+                                "--port", str(CATALOG_PORT), "--log-level", "warning"],
+                    {**self.base_env, **env}, self.log_dir)
+        self.procs.append(proc)
+        self.catalog = proc
+        self._wait_http(f"http://localhost:{CATALOG_PORT}/health/ready", "catalog ready")
+        return proc
+
+    def catalog_faults(self, **faults):
+        httpx.put(f"http://localhost:{CATALOG_PORT}/admin/faults", json=faults, timeout=2).raise_for_status()
 
     def start_api(self, **env) -> Proc:
+        if self.catalog is None:
+            self.start_catalog()
         proc = Proc("order-service", [sys.executable, "-m", "uvicorn", "pad.order_service.app:app",
                                       "--port", str(API_PORT), "--log-level", "warning"],
                     {**self.base_env, **env}, self.log_dir)
@@ -196,6 +223,8 @@ class Stack:
         return asyncio.run(_go())
 
     def reset(self):
+        import redis
+        redis.from_url(REDIS_URL).flushdb()
         async def _delete_queues():
             conn = await aio_pika.connect(AMQP_URL)
             async with conn:

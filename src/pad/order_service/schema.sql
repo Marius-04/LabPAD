@@ -28,3 +28,6 @@ CREATE TABLE IF NOT EXISTS orders.outbox (
 );
 
 CREATE INDEX IF NOT EXISTS outbox_unpublished_idx ON orders.outbox (id) WHERE published_at IS NULL;
+
+-- increment 3: prices come from the Catalog Service
+ALTER TABLE orders.orders ADD COLUMN IF NOT EXISTS total_cents integer;

@@ -9,8 +9,7 @@ psql() { docker compose exec -T postgres psql -U "${POSTGRES_USER:-pad}" -d "${P
 step() { printf '\n=== %s ===\n' "$1"; }
 
 step "1. Initial state: stack up, inventory consumer armed with FAIL_POINT=crash_after_commit_before_ack"
-INVENTORY_FAIL_POINT=crash_after_commit_before_ack docker compose up -d --build --wait \
-  postgres rabbitmq order-service consumer-inventory consumer-notifications
+INVENTORY_FAIL_POINT=crash_after_commit_before_ack docker compose up -d --build --wait
 sleep 2
 psql "SELECT 'reservations=' || count(*) FROM inventory.reservations"
 RESTARTS_BEFORE=$(docker inspect -f '{{.RestartCount}}' "$(docker compose ps -q consumer-inventory)")

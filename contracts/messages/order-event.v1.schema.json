@@ -39,10 +39,12 @@
             "required": ["sku", "quantity"],
             "properties": {
               "sku": { "type": "string", "minLength": 1 },
-              "quantity": { "type": "integer", "minimum": 1 }
+              "quantity": { "type": "integer", "minimum": 1 },
+              "unitPriceCents": { "type": "integer", "minimum": 0, "description": "Optional, added in increment 3 (additive)." }
             }
           }
-        }
+        },
+        "totalCents": { "type": "integer", "minimum": 0, "description": "Optional, added in increment 3 (additive)." }
       }
     },
     "OrderCancelledPayload": {

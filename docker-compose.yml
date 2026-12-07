@@ -38,17 +38,62 @@ services:
       timeout: 5s
       retries: 40
 
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # Reverse proxy / API gateway (increment 3): public :8000, internal :8080
+  nginx:
+    image: nginx:1.27-alpine
+    volumes: ["./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["8000:8000", "127.0.0.1:8080:8080"]   # 8080 = internal proxy, bound to localhost only
+    depends_on:
+      order-service: { condition: service_started }
+      catalog: { condition: service_started }
+    restart: unless-stopped
+
   order-service:
     build: .
     command: ["uvicorn", "pad.order_service.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    deploy: { replicas: 2 }
     environment:
       <<: *app-env
       OUTBOX_POLL_INTERVAL_MS: ${OUTBOX_POLL_INTERVAL_MS:-200}
       OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-100}
-    ports: ["8000:8000"]
+      REDIS_URL: redis://redis:6379/0
+      CATALOG_URL: http://nginx:8080/catalog
+      RESILIENCE_MODE: ${RESILIENCE_MODE:-on}
+      CATALOG_TIMEOUT_MS: ${CATALOG_TIMEOUT_MS:-300}
+      CATALOG_MAX_ATTEMPTS: ${CATALOG_MAX_ATTEMPTS:-2}
+      CATALOG_CACHE_TTL_S: ${CATALOG_CACHE_TTL_S:-30}
+      CATALOG_MAX_CONCURRENCY: ${CATALOG_MAX_CONCURRENCY:-20}
+      BREAKER_FAILURE_THRESHOLD: ${BREAKER_FAILURE_THRESHOLD:-5}
+      BREAKER_OPEN_SECONDS: ${BREAKER_OPEN_SECONDS:-5}
+      ORDER_CACHE_TTL_S: ${ORDER_CACHE_TTL_S:-30}
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  catalog:
+    build: .
+    command: ["uvicorn", "pad.catalog.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    deploy: { replicas: 2 }
+    environment:
+      <<: *app-env
+      REDIS_URL: redis://redis:6379/0
+      CATALOG_WORKERS: ${CATALOG_WORKERS:-8}
+      CATALOG_FAULTS_ENABLED: ${CATALOG_FAULTS_ENABLED:-false}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
     restart: unless-stopped
 
   consumer-inventory:

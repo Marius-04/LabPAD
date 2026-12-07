@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pad.local/contracts/messages/order-event.v1.schema.json",
+  "title": "OrderEvent v1 (envelope + payload)",
+  "description": "Every message published on exchange 'orders.events'. Consumers MUST ignore unknown fields (additive changes stay in v1). A breaking change requires schemaVersion 2 and a new schema file.",
+  "type": "object",
+  "required": ["messageId", "correlationId", "messageType", "schemaVersion", "occurredAt", "payload"],
+  "properties": {
+    "messageId": { "type": "string", "format": "uuid", "description": "Unique per message. Re-publication of the same event keeps the same messageId (dedup key)." },
+    "correlationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "messageType": { "enum": ["order.created", "order.cancelled"] },
+    "schemaVersion": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time", "pattern": "Z$", "description": "UTC, ISO-8601 with 'Z' suffix." },
+    "payload": { "type": "object" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "messageType": { "const": "order.created" } } },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/OrderCreatedPayload" } } }
+    },
+    {
+      "if": { "properties": { "messageType": { "const": "order.cancelled" } } },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/OrderCancelledPayload" } } }
+    }
+  ],
+  "$defs": {
+    "OrderCreatedPayload": {
+      "type": "object",
+      "required": ["orderId", "orderVersion", "customerId", "items"],
+      "properties": {
+        "orderId": { "type": "string", "format": "uuid" },
+        "orderVersion": { "type": "integer", "minimum": 1, "description": "Monotonic per order; used by consumers to discard stale/out-of-order events." },
+        "customerId": { "type": "string", "minLength": 1 },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["sku", "quantity"],
+            "properties": {
+              "sku": { "type": "string", "minLength": 1 },
+              "quantity": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "OrderCancelledPayload": {
+      "type": "object",
+      "required": ["orderId", "orderVersion"],
+      "properties": {
+        "orderId": { "type": "string", "format": "uuid" },
+        "orderVersion": { "type": "integer", "minimum": 1 },
+        "reason": { "type": "string" }
+      }
+    }
+  }
+}

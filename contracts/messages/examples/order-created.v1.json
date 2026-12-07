@@ -1,0 +1,13 @@
+{
+  "messageId": "6f1c2a8e-3b7d-4c55-9a51-0d2f3c4b5a61",
+  "correlationId": "b7e0d9c2-1f4a-4e2b-8c3d-5a6b7c8d9e0f",
+  "messageType": "order.created",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-07T10:15:30.123Z",
+  "payload": {
+    "orderId": "0b9f6c1e-7d2a-4f3b-a5c6-1e2d3f4a5b6c",
+    "orderVersion": 1,
+    "customerId": "customer-42",
+    "items": [ { "sku": "SKU-RED-MUG", "quantity": 2 }, { "sku": "SKU-TEA", "quantity": 1 } ]
+  }
+}

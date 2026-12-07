@@ -1,0 +1,21 @@
+# Captured 2026-12-07T19:39:18Z by ./scripts/demo_crash_before_ack.sh
+=== 1. Initial state: stack up, inventory consumer armed with FAIL_POINT=crash_after_commit_before_ack ===
+ Image pad-order-service Building 
+ Image pad-consumer-inventory Building 
+ Image pad-consumer-notifications Building 
+ Image pad-consumer-notifications Built 
+ Image pad-order-service Built 
+ Image pad-consumer-inventory Built 
+reservations=4
+=== 2. Inject: create one order (2 line items) ===
+{"orderId":"c745149d-720f-41df-a514-56225a3a69ee","status":"CREATED","version":1,"customerId":"customer-42","items":[{"sku":"SKU-RED-MUG","quantity":2},{"sku":"SKU-TEA","quantity":1}],"createdAt":"2026-12-07T19:39:26.327853Z"}
+=== 3. Observe: consumer crashed after COMMIT; docker restarts it; broker redelivers ===
+container restarts: 0 -> 1
+{"ts": "2026-12-07T19:39:26.441Z", "level": "CRITICAL", "component": "consumer-inventory", "event": "fault_injected_crash", "correlationId": "demo-crash-1796672366", "messageId": "44c4271f-d48c-494d-90e7-adf5b5e64261", "failPoint": "crash_after_commit_before_ack", "outcome": "effect_committed_not_acked", "attempt": 1, "redelivered": false, "messageType": "order.created"}
+{"ts": "2026-12-07T19:39:27.023Z", "level": "INFO", "component": "consumer-inventory", "event": "message_processed", "correlationId": "demo-crash-1796672366", "messageId": "44c4271f-d48c-494d-90e7-adf5b5e64261", "outcome": "duplicate_ignored", "durationMs": 1.2, "attempt": 1, "redelivered": true, "messageType": "order.created"}
+=== 4. Final state ===
+reservations for order=2
+processed_messages=1 outcome=applied
+notifications sent=1
+{"orderId":"c745149d-720f-41df-a514-56225a3a69ee","status":"CREATED","version":1,"customerId":"customer-42","items":[{"sku":"SKU-RED-MUG","quantity":2},{"sku":"SKU-TEA","quantity":1}],"createdAt":"2026-12-07T19:39:26.327853Z"}
+=== 5. Disarm fault injection ===

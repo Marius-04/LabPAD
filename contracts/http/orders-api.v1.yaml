@@ -1,0 +1,71 @@
+openapi: 3.1.0
+info:
+  title: Order Service API
+  version: 1.0.0
+  description: |
+    Every request may carry `X-Correlation-ID`; if absent the service generates one.
+    The value is echoed in the response header and propagated to all events and logs.
+    Errors use the body `{ "error": { "code": string, "message": string } }`.
+paths:
+  /v1/orders:
+    post:
+      summary: Create an order (idempotent by Idempotency-Key)
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8, maxLength: 128 } }
+        - { name: X-Correlation-ID, in: header, required: false, schema: { type: string, maxLength: 128 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrderRequest' }
+      responses:
+        '201': { description: Order created, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '200': { description: Replay of an earlier request with the same key and same body; no new effect, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '400': { description: "MISSING_IDEMPOTENCY_KEY" }
+        '409': { description: "IDEMPOTENCY_KEY_REUSED - same key, different body" }
+        '422': { description: "VALIDATION_FAILED" }
+  /v1/orders/{orderId}:
+    get:
+      summary: Read order state
+      parameters: [ { name: orderId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '404': { description: "ORDER_NOT_FOUND" }
+  /v1/orders/{orderId}/cancel:
+    post:
+      summary: Cancel an order (idempotent - cancelling a cancelled order is a no-op returning 200)
+      parameters: [ { name: orderId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '404': { description: "ORDER_NOT_FOUND" }
+  /health/live:
+    get: { summary: Process is up (no dependency checks), responses: { '200': { description: alive } } }
+  /health/ready:
+    get: { summary: "Ready for traffic: DB and broker reachable. 503 with per-dependency status otherwise", responses: { '200': { description: ready }, '503': { description: dependency unavailable } } }
+components:
+  schemas:
+    CreateOrderRequest:
+      type: object
+      required: [customerId, items]
+      properties:
+        customerId: { type: string, minLength: 1, maxLength: 64 }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [sku, quantity]
+            properties:
+              sku: { type: string, minLength: 1, maxLength: 64 }
+              quantity: { type: integer, minimum: 1, maximum: 1000 }
+    Order:
+      type: object
+      required: [orderId, status, version, customerId, items, createdAt]
+      properties:
+        orderId: { type: string, format: uuid }
+        status: { enum: [CREATED, CANCELLED] }
+        version: { type: integer }
+        customerId: { type: string }
+        items: { type: array, items: { type: object } }
+        createdAt: { type: string, format: date-time }

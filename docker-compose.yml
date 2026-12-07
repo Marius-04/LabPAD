@@ -68,7 +68,26 @@ services:
     environment:
       <<: *consumer-env
       FAIL_POINT: ${NOTIFICATIONS_FAIL_POINT:-none}
+      GATEWAY_URL: http://notification-gateway:8000
+      GATEWAY_API_VERSION: ${GATEWAY_API_VERSION:-v2}
+      GATEWAY_ATTEMPT_TIMEOUT_MS: ${GATEWAY_ATTEMPT_TIMEOUT_MS:-800}
+      GATEWAY_TOTAL_BUDGET_MS: ${GATEWAY_TOTAL_BUDGET_MS:-3000}
+      GATEWAY_MAX_ATTEMPTS: ${GATEWAY_MAX_ATTEMPTS:-3}
+      GATEWAY_CLIENT_MODE: ${GATEWAY_CLIENT_MODE:-safe}
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
+      notification-gateway: { condition: service_started }
+    restart: unless-stopped
+
+  # Stands in for an external provider (increment 2)
+  notification-gateway:
+    build: .
+    command: ["uvicorn", "pad.gateway.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *app-env
+      GATEWAY_FAULTS_ENABLED: ${GATEWAY_FAULTS_ENABLED:-false}
+    ports: ["8002:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
     restart: unless-stopped

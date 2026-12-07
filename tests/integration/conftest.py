@@ -18,6 +18,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 API_PORT = 8011
+GATEWAY_PORT = 8013
 CONSUMER_QUEUES = ["inventory", "notifications"]
 
 
@@ -100,7 +101,10 @@ class Stack:
         self.base_env = {**os.environ, **DOTENV, "DATABASE_URL": DATABASE_URL, "AMQP_URL": AMQP_URL,
                          "RETRY_DELAYS_MS": "100,200,300", "RETRY_JITTER": "0.1", "LOG_LEVEL": "INFO",
                          "OUTBOX_POLL_INTERVAL_MS": "50", "FAIL_POINT": "none", "DEDUP": "on",
-                         "PYTHONUNBUFFERED": "1", "PYTHONPATH": str(ROOT / "src")}
+                         "PYTHONUNBUFFERED": "1", "PYTHONPATH": str(ROOT / "src"),
+                         "GATEWAY_URL": f"http://localhost:{GATEWAY_PORT}", "GATEWAY_FAULTS_ENABLED": "true",
+                         "GATEWAY_ATTEMPT_TIMEOUT_MS": "500", "GATEWAY_TOTAL_BUDGET_MS": "2000"}
+        self.gateway: Proc | None = None
 
     def start_api(self, **env) -> Proc:
         proc = Proc("order-service", [sys.executable, "-m", "uvicorn", "pad.order_service.app:app",
@@ -116,7 +120,28 @@ class Stack:
         wait_until(ready, 30, what="order-service ready")
         return proc
 
+    def start_gateway(self, **env) -> Proc:
+        proc = Proc("gateway", [sys.executable, "-m", "uvicorn", "pad.gateway.app:app",
+                                "--port", str(GATEWAY_PORT), "--log-level", "warning"],
+                    {**self.base_env, **env}, self.log_dir)
+        self.procs.append(proc)
+        self.gateway = proc
+
+        def ready():
+            try:
+                return httpx.get(f"http://localhost:{GATEWAY_PORT}/health/ready", timeout=1).status_code == 200
+            except httpx.HTTPError:
+                return False
+        wait_until(ready, 30, what="gateway ready")
+        return proc
+
+    def gateway_faults(self, **faults):
+        r = httpx.put(f"http://localhost:{GATEWAY_PORT}/admin/faults", json=faults, timeout=2)
+        r.raise_for_status()
+
     def start_consumer(self, name: str, wait_ready: bool = True, **env) -> Proc:
+        if name == "notifications" and self.gateway is None:
+            self.start_gateway()
         proc = Proc(name, [sys.executable, "-m", f"pad.consumers.{name}"], {**self.base_env, **env}, self.log_dir)
         self.procs.append(proc)
         if wait_ready:
@@ -185,7 +210,8 @@ class Stack:
         asyncio.run(_delete_queues())
         for schema, tables in {"orders": ["outbox", "orders"],
                                "inventory": ["processed_messages", "order_state", "reservations"],
-                               "notifications": ["processed_messages", "sent"]}.items():
+                               "notifications": ["processed_messages", "sent"],
+                               "gateway": ["deliveries"]}.items():
             for t in tables:
                 try:
                     self.sql(f"TRUNCATE {schema}.{t}")

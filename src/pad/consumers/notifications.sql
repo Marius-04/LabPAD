@@ -17,3 +17,7 @@ CREATE TABLE IF NOT EXISTS notifications.sent (
     message_id  uuid        NOT NULL,
     created_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- increment 2: link to the remote delivery
+ALTER TABLE notifications.sent ADD COLUMN IF NOT EXISTS gateway_delivery_id uuid;
+ALTER TABLE notifications.sent ADD COLUMN IF NOT EXISTS gateway_replayed boolean;

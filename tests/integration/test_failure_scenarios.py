@@ -63,7 +63,9 @@ def test_without_dedup_the_same_crash_duplicates_the_effect(stack):
     recovered = stack.start_consumer("notifications", DEDUP="off")
     wait_until(lambda: recovered.events("message_processed"), what="redelivery processed")
     assert recovered.events("message_processed")[0]["outcome"] == "applied"
-    assert stack.scalar("SELECT count(*) FROM notifications.sent") == 2  # duplicate effect
+    assert stack.scalar("SELECT count(*) FROM notifications.sent") == 2  # duplicate local effect
+    # increment 2: the remote side is still protected by the Idempotency-Key derived from messageId
+    assert stack.scalar("SELECT count(*) FROM gateway.deliveries") == 1
 
 
 def test_inventory_version_check_is_a_second_line_of_defence(stack):

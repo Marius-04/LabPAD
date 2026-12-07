@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "POST /v1/notifications request (legacy; Idempotency-Key header optional)",
+  "type": "object",
+  "required": ["customerId", "template"],
+  "properties": {
+    "customerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "channel": { "enum": ["email", "sms"], "default": "email" },
+    "template": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "orderId": { "type": ["string", "null"] }
+  }
+}

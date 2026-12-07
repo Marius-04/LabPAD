@@ -1,0 +1,45 @@
+openapi: 3.1.0
+info:
+  title: Notification Gateway (external provider)
+  version: 2.0.0
+  description: |
+    Two API versions are served side by side. v1 is frozen (no breaking change allowed); v2 is current.
+    Headers on every call:
+      X-Correlation-ID      propagated into the provider's logs and records
+      X-Request-Timeout-Ms  caller's remaining budget; server cancels work it cannot COMMIT in time (504, no effect)
+      Idempotency-Key       optional in v1, required in v2; same key + same body => same delivery (200 + Idempotent-Replayed: true)
+    Error semantics (body: error.schema.json):
+      | status | code                    | retry?                      | effect performed?            |
+      | 400    | MISSING_IDEMPOTENCY_KEY | no                          | no                           |
+      | 409    | IDEMPOTENCY_KEY_REUSED  | no                          | no (an earlier one exists)   |
+      | 422    | VALIDATION_FAILED       | no                          | no                           |
+      | 503    | PROVIDER_UNAVAILABLE    | yes, same key, after backoff| no                           |
+      | 504    | DEADLINE_EXCEEDED       | yes, same key, larger budget| no                           |
+      | timeout / connection reset (client side) | yes, ONLY with Idempotency-Key | UNKNOWN (ambiguous) |
+paths:
+  /v1/notifications:
+    post:
+      deprecated: true
+      requestBody: { required: true, content: { application/json: { schema: { $ref: 'notification-gateway/send-request.v1.schema.json' } } } }
+      responses:
+        '201': { description: sent, content: { application/json: { schema: { $ref: 'notification-gateway/send-response.schema.json' } } } }
+        '200': { description: replay of an earlier request with the same key }
+        '409': { description: IDEMPOTENCY_KEY_REUSED }
+        '422': { description: VALIDATION_FAILED }
+        '503': { description: PROVIDER_UNAVAILABLE }
+        '504': { description: DEADLINE_EXCEEDED }
+  /v2/notifications:
+    post:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: 'notification-gateway/send-request.v2.schema.json' } } } }
+      responses:
+        '201': { description: sent, content: { application/json: { schema: { $ref: 'notification-gateway/send-response.schema.json' } } } }
+        '200': { description: replay }
+        '400': { description: MISSING_IDEMPOTENCY_KEY }
+        '409': { description: IDEMPOTENCY_KEY_REUSED }
+        '422': { description: VALIDATION_FAILED }
+        '503': { description: PROVIDER_UNAVAILABLE }
+        '504': { description: DEADLINE_EXCEEDED }
+  /admin/faults:
+    put: { summary: "Fault injection (only when GATEWAY_FAULTS_ENABLED=true)" }
+  /health/live: { get: { responses: { '200': { description: alive } } } }
+  /health/ready: { get: { responses: { '200': { description: ready }, '503': { description: database down } } } }

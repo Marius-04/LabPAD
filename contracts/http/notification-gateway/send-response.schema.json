@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "200/201 response (same for v1 and v2). Clients must ignore unknown fields.",
+  "type": "object",
+  "required": ["deliveryId", "status"],
+  "properties": {
+    "deliveryId": { "type": "string", "format": "uuid" },
+    "status": { "const": "ACCEPTED" },
+    "apiVersion": { "enum": ["v1", "v2"] },
+    "createdAt": { "type": "string" }
+  }
+}

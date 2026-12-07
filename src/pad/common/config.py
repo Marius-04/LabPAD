@@ -26,11 +26,11 @@ class Settings:
     fail_point: str
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls, require_amqp: bool = True) -> "Settings":
         delays = os.environ.get("RETRY_DELAYS_MS", "1000,2000,4000,8000")
         return cls(
             database_url=_required("DATABASE_URL"),
-            amqp_url=_required("AMQP_URL"),
+            amqp_url=_required("AMQP_URL") if require_amqp else os.environ.get("AMQP_URL", ""),
             log_level=os.environ.get("LOG_LEVEL", "INFO"),
             outbox_poll_interval_ms=int(os.environ.get("OUTBOX_POLL_INTERVAL_MS", "200")),
             outbox_batch_size=int(os.environ.get("OUTBOX_BATCH_SIZE", "100")),

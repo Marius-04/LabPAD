@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "POST /v2/notifications request (Idempotency-Key header REQUIRED)",
+  "description": "Breaking vs v1: recipient is nested, channel 'push' added, orderId moved to variables, key mandatory.",
+  "type": "object",
+  "required": ["recipient", "template"],
+  "properties": {
+    "recipient": {
+      "type": "object",
+      "required": ["customerId", "channel"],
+      "properties": {
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "channel": { "enum": ["email", "sms", "push"] }
+      }
+    },
+    "template": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "variables": { "type": "object", "additionalProperties": { "type": "string" } }
+  }
+}

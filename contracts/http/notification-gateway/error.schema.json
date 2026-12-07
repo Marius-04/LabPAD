@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Error body",
+  "type": "object",
+  "required": ["error"],
+  "properties": {
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "enum": ["VALIDATION_FAILED", "MISSING_IDEMPOTENCY_KEY", "IDEMPOTENCY_KEY_REUSED",
+                           "PROVIDER_UNAVAILABLE", "DEADLINE_EXCEEDED", "NOT_FOUND"] },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}

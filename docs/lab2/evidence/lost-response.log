@@ -1,0 +1,19 @@
+# Captured 2026-12-07T19:57:27Z by ./scripts/demo_lost_response.sh
+=== 1. Initial state: full stack, gateway with fault injection enabled ===
+=== 2. Inject: next gateway response is held 2500 ms after COMMIT (client attempt timeout 800 ms) ===
+{"latencyMs":0,"loseNextResponses":1,"loseResponseDelayMs":2500,"unavailable":false}
+{"orderId":"b51f5cbd-f9ab-4b9a-a4d5-3b0c8daa2fcb","status":"CREATED","version":1,"customerId":"customer-42","items":[{"sku":"SKU-RED-MUG","quantity":1}],"createdAt":"2026-12-07T19:57:49.095710Z"}
+=== 3. Observe: client log (timeout -> retry with same key -> replay) ===
+{"ts": "2026-12-07T19:57:50.075Z", "level": "WARNING", "component": "consumer-notifications", "event": "gateway_call", "correlationId": "demo-lost-1796673469", "messageId": "38e3a645-bfc9-4c67-bc5d-440c97f88a20", "outcome": "timeout_ambiguous", "durationMs": 823.4, "attempt": 1, "apiVersion": "v2", "timeoutMs": 800}
+{"ts": "2026-12-07T19:57:50.200Z", "level": "INFO", "component": "consumer-notifications", "event": "gateway_call", "correlationId": "demo-lost-1796673469", "messageId": "38e3a645-bfc9-4c67-bc5d-440c97f88a20", "outcome": "replayed", "status": 200, "deliveryId": "ae538466-9c03-4473-bdd1-b853d79f3a39", "durationMs": 17.5, "attempt": 2, "apiVersion": "v2", "timeoutMs": 800}
+{"ts": "2026-12-07T19:57:50.204Z", "level": "INFO", "component": "consumer-notifications", "event": "message_processed", "correlationId": "demo-lost-1796673469", "messageId": "38e3a645-bfc9-4c67-bc5d-440c97f88a20", "outcome": "applied", "durationMs": 983.2, "attempt": 1, "redelivered": false, "messageType": "order.created"}
+===    gateway log (effect committed, response delayed, replay served) ===
+{"ts": "2026-12-07T19:57:49.273Z", "level": "INFO", "component": "notification-gateway", "event": "notification_sent", "correlationId": "demo-lost-1796673469", "requestId": "notif-38e3a645-bfc9-4c67-bc5d-440c97f88a20", "deliveryId": "ae538466-9c03-4473-bdd1-b853d79f3a39", "apiVersion": "v2", "outcome": "created"}
+{"ts": "2026-12-07T19:57:49.273Z", "level": "WARNING", "component": "notification-gateway", "event": "fault_injected_lost_response", "correlationId": "demo-lost-1796673469", "requestId": "notif-38e3a645-bfc9-4c67-bc5d-440c97f88a20", "deliveryId": "ae538466-9c03-4473-bdd1-b853d79f3a39", "delayMs": 2500, "outcome": "effect_committed_response_delayed"}
+{"ts": "2026-12-07T19:57:50.197Z", "level": "INFO", "component": "notification-gateway", "event": "notification_replayed", "correlationId": "demo-lost-1796673469", "requestId": "notif-38e3a645-bfc9-4c67-bc5d-440c97f88a20", "deliveryId": "ae538466-9c03-4473-bdd1-b853d79f3a39", "apiVersion": "v2", "outcome": "replayed"}
+=== 4. Final state ===
+gateway deliveries for order=1
+local notifications=1 replayed=true
+same delivery id locally and remotely=true
+=== 5. Reset faults ===
+{"latencyMs":0,"loseNextResponses":0,"loseResponseDelayMs":3000,"unavailable":false}

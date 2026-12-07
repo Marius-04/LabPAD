@@ -5,7 +5,7 @@ Proiect longitudinal, Programarea aplicațiilor distribuite. Același sistem est
 | Increment | Tag | Stare |
 |---|---|---|
 | 1. Comunicare fiabilă și mesagerie | `lab1-v1.0` | implementat |
-| 2. RPC, contracte și integrare | `lab2-v1.0` | — |
+| 2. RPC, contracte și integrare | `lab2-v1.0` | implementat |
 | 3. Cache, încărcare și reziliență | `lab3-v1.0` | — |
 | 4. Livrare cloud-native și diagnostic | `lab4-v1.0` | — |
 
@@ -16,7 +16,8 @@ Proiect longitudinal, Programarea aplicațiilor distribuite. Același sistem est
 contracts/            contractele (OpenAPI HTTP, JSON Schema pentru mesaje, exemple)
 src/pad/common/       config, logs JSON, envelope, topologie broker, politică retry
 src/pad/order_service API + outbox relay
-src/pad/consumers/    runtime consumator idempotent + consumer A (inventory) și B (notifications)
+src/pad/consumers/    runtime consumator idempotent + consumer A (inventory) și B (notifications) + client HTTP gateway
+src/pad/gateway/      Notification Gateway — serviciu extern simulat (lab 2)
 tests/unit|contract|integration
 docs/lab1/            diagramă, ADR, dovada scenariului de eșec, garanții și limite
 scripts/              demo reproductibil pentru scenariul critic
@@ -60,6 +61,15 @@ fișierul `.pth` al instalării editabile (marcat „hidden”); Makefile-ul și
 - [Dovada scenariului de eșec](docs/lab1/failure-scenario.md) · [log capturat](docs/lab1/evidence/crash-before-ack.log)
 - [Garanții și limite](docs/lab1/guarantees.md)
 - [Contracte și reguli de compatibilitate](contracts/README.md)
+
+## Documentație increment 2
+- [Diagramă + secvențe (răspuns pierdut, deadline)](docs/lab2/diagram.md)
+- [ADR-0002 Deadline, idempotency key, versiuni paralele](docs/lab2/adr/0002-remote-call-deadline-and-idempotency-key.md)
+- [Dovada scenariului de eșec](docs/lab2/failure-scenario.md) · [log capturat](docs/lab2/evidence/lost-response.log)
+- [Garanții și limite](docs/lab2/guarantees.md)
+- Contract: [notification-gateway.yaml](contracts/http/notification-gateway.yaml)
+
+Demo: `make demo-lost-response`. Gateway-ul ascultă pe `http://localhost:8002`.
 
 ## Configurare
 Toate valorile vin din variabile de mediu — vezi [.env.example](.env.example). `.env` nu este versionat.

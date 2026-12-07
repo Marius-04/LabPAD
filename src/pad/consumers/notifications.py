@@ -50,7 +50,7 @@ async def handle(conn: AsyncConnection, envelope: dict[str, Any]) -> str:
     return "applied"
 
 
-SPEC = ConsumerSpec(name="notifications", db_schema="notifications", sql_package="pad.consumers",
+SPEC = ConsumerSpec(health_port=8082, name="notifications", db_schema="notifications", sql_package="pad.consumers",
                     sql_file="notifications.sql", handler=handle)
 
 if __name__ == "__main__":

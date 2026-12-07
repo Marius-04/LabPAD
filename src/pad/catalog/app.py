@@ -49,7 +49,7 @@ async def lifespan(app: FastAPI):
     app.state.pool = await create_pool(settings.database_url, max_size=10)
     async with app.state.pool.connection() as conn:
         await run_migration(conn, "pad.catalog", "schema.sql")
-    app.state.redis = redis.from_url(os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
+    app.state.redis = redis.from_url(os.environ.get("REDIS_URL", "redis://localhost:6380/0"),
                                      socket_timeout=0.1, socket_connect_timeout=0.1)
     app.state.workers = asyncio.Semaphore(int(os.environ.get("CATALOG_WORKERS", "8")))
     app.state.faults_enabled = os.environ.get("CATALOG_FAULTS_ENABLED", "false") == "true"

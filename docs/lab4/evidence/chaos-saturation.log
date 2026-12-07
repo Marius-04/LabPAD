@@ -1,0 +1,22 @@
+# Captured 2026-12-07T20:23:08Z by ./scripts/chaos.sh saturation
+
+### [20:23:15] Initial state
+{"status": "ready", "checks": {"broker": "up", "database": "up", "consuming": "yes"}, "backlog": 0, "saturated": false, "avgProcessingMs": null, "estimatedDrainS": 0, "processed": 0}
+{"status": "ready", "checks": {"broker": "up", "database": "up", "consuming": "yes"}, "backlog": 0, "saturated": false, "avgProcessingMs": null, "estimatedDrainS": 0, "processed": 0}
+
+### [20:23:15] Inject: gateway 150 ms per call + burst of orders -> notifications worker saturates
+{"latencyMs":150,"loseNextResponses":0,"loseResponseDelayMs":3000,"unavailable":false}
+orders sent: 1841 p99 ms: 37.7
+
+### [20:23:26] Observe: notifications backlog / saturation, inventory unaffected (separate queue)
+{"status": "ready", "checks": {"broker": "up", "database": "up", "consuming": "yes"}, "backlog": 1606, "saturated": true, "avgProcessingMs": 162.2, "estimatedDrainS": 260.5, "processed": 69}
+{"status": "ready", "checks": {"broker": "up", "database": "up", "consuming": "yes"}, "backlog": 0, "saturated": false, "avgProcessingMs": 0.9, "estimatedDrainS": 0, "processed": 1684}
+{"ts": "2026-12-07T20:23:17.246Z", "level": "WARNING", "component": "consumer-notifications", "event": "consumer_saturated", "backlog": 451, "threshold": 50, "avgProcessingMs": 169.2}
+
+### [20:23:27] Recover: remove the latency; backlog drains
+{"latencyMs":0,"loseNextResponses":0,"loseResponseDelayMs":3000,"unavailable":false}
+
+### [20:23:38] Final state
+{"status": "ready", "checks": {"broker": "up", "database": "up", "consuming": "yes"}, "backlog": 0, "saturated": false, "avgProcessingMs": 2.0, "estimatedDrainS": 0, "processed": 1684}
+{"ts": "2026-12-07T20:23:32.254Z", "level": "INFO", "component": "consumer-notifications", "event": "consumer_saturation_cleared", "backlog": 0, "threshold": 50, "avgProcessingMs": 2.0}
+duplicate remote deliveries=0

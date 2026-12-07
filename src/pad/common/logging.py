@@ -45,7 +45,7 @@ def setup_logging(component: str, level: str = "INFO") -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level)
-    for noisy in ("aio_pika", "aiormq", "uvicorn.access", "psycopg.pool"):
+    for noisy in ("aio_pika", "aiormq", "uvicorn.access", "psycopg.pool", "httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 

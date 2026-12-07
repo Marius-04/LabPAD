@@ -48,7 +48,7 @@ async def lifespan(app: FastAPI):
         await run_migration(conn, "pad.order_service", "schema.sql")
     relay = OutboxRelay(pool, settings.amqp_url, settings.outbox_poll_interval_ms, settings.outbox_batch_size)
     await relay.start()
-    cache = RedisCache(os.environ.get("REDIS_URL", "redis://localhost:6379/0"))
+    cache = RedisCache(os.environ.get("REDIS_URL", "redis://localhost:6380/0"))
     catalog = CatalogClient(CatalogConfig(
         base_url=os.environ.get("CATALOG_URL", "http://localhost:8001"),
         resilience=os.environ.get("RESILIENCE_MODE", "on") != "off",

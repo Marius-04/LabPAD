@@ -1,0 +1,48 @@
+# Captured 2026-12-07T20:19:02Z by ./scripts/chaos.sh latency
+
+### [20:19:08] Initial state
+{"status": "ready", "checks": {"broker": "up", "database": "up", "consuming": "yes"}, "backlog": 0, "saturated": false, "avgProcessingMs": 75.1, "estimatedDrainS": 0, "processed": 1}
+
+### [20:19:09] Inject: notification gateway answers after 1200 ms (> client attempt timeout 800 ms)
+{"latencyMs":1200,"loseNextResponses":0,"loseResponseDelayMs":3000,"unavailable":false}
+201 201 201 201 201 
+
+### [20:19:21] Observe: diagnose (warnings point at the gateway call)
+== Application health (per replica) ======================================
+  pad-catalog-1                    HTTP 200  ready      checks={'database': 'up'}
+  pad-catalog-2                    HTTP 200  ready      checks={'database': 'up'}
+  pad-consumer-inventory-1         HTTP 200  ready      checks={'broker': 'up', 'database': 'up', 'consuming': 'yes'} backlog=0 saturated=False avgMs=4.9 processed=6 drainS=0
+  pad-consumer-notifications-1     HTTP 200  ready      checks={'broker': 'up', 'database': 'up', 'consuming': 'yes'} backlog=0 saturated=False avgMs=2210.0 processed=5 drainS=0
+  pad-notification-gateway-1       HTTP 200  ready      checks={'database': 'up'}
+  pad-order-service-1              HTTP 200  ready      checks={'database': 'up', 'broker': 'up', 'cache': 'up', 'catalog': 'up'}
+  pad-order-service-2              HTTP 200  ready      checks={'database': 'up', 'broker': 'up', 'cache': 'up', 'catalog': 'up'}
+
+== RabbitMQ queues (ready / unacked / consumers) =========================
+== Warnings / errors in the last 1m (by component and event) =============
+      16  consumer-notifications   WARNING   gateway_call
+      16  notification-gateway     WARNING   deadline_exceeded
+       5  consumer-notifications   WARNING   message_retry_scheduled
+       1  notification-gateway     WARNING   faults_configured
+
+### [20:19:24] Observe: trace of one request
+correlationId=chaos-lat-1796674742-1: 22 events across 5 components: consumer-inventory, consumer-notifications, nginx, notification-gateway, order-service
+
+20:19:09+00:  nginx                             http_access                  status=200 method=GET path=/catalog/v1/products/SKU-00672 durationMs=0.006 upstream=172.19.0.9:8000
+20:19:09+00:  nginx                             http_access                  status=201 method=POST path=/v1/orders durationMs=0.024 upstream=172.19.0.5:8000
+20:19:09.288  order-service            INFO     HTTP Request: GET http://nginx:8080/catalog/v1/products/SKU-00672 "HTTP/1.1 200 OK" 
+20:19:09.293  order-service            INFO     order_created                outcome=created orderId=a0d27bfc-4f37-4272-b4ef-7c21b32a00d3 priceSource=['origin']
+20:19:09.293  order-service            INFO     http_request                 status=201 method=POST path=/v1/orders durationMs=22.2
+20:19:09.478  order-service            INFO     message_published            outcome=confirmed durationMs=6.3 routingKey=order.created
+20:19:09.490  consumer-inventory       INFO     message_processed            outcome=applied durationMs=7.9 attempt=1 redelivered=False messageType=order.created
+20:19:10.297  notification-gateway     WARNING  deadline_exceeded            outcome=cancelled_no_effect
+20:19:10.298  notification-gateway     INFO     http_request                 status=504 method=POST path=/v2/notifications durationMs=802.5
+20:19:10.300  consumer-notifications   INFO     HTTP Request: POST http://notification-gateway:8000/v2/notifications "HTTP/1.1 504 Gateway Timeout" 
+20:19:10.301  consumer-notifications   WARNING  gateway_call                 outcome=retryable_error status=504 durationMs=814.0 attempt=1 errorCode=DEADLINE_EXCEEDED
+20:19:11.215  notification-gateway     WARNING  deadline_exceeded            outcome=cancelled_no_effect
+
+### [20:19:24] Recover: remove latency
+{"latencyMs":0,"loseNextResponses":0,"loseResponseDelayMs":3000,"unavailable":false}
+
+### [20:19:39] Final state
+{"status": "ready", "checks": {"broker": "up", "database": "up", "consuming": "yes"}, "backlog": 0, "saturated": false, "avgProcessingMs": 1430.7, "estimatedDrainS": 0, "processed": 11}
+orders=5 inventory_processed=5 notifications=5 gateway_deliveries=5

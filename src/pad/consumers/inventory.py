@@ -36,7 +36,7 @@ async def handle(conn: AsyncConnection, envelope: dict[str, Any]) -> str:
     return "applied"
 
 
-SPEC = ConsumerSpec(name="inventory", db_schema="inventory", sql_package="pad.consumers",
+SPEC = ConsumerSpec(health_port=8081, name="inventory", db_schema="inventory", sql_package="pad.consumers",
                     sql_file="inventory.sql", handler=handle)
 
 if __name__ == "__main__":

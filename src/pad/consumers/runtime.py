@@ -17,7 +17,9 @@ import asyncio
 import logging
 import os
 import random
+import signal
 import time
+from collections import Counter, deque
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Awaitable, Callable
@@ -33,6 +35,7 @@ from pad.common.config import Settings
 from pad.common.db import create_pool, run_migration
 from pad.common.envelope import parse_body
 from pad.common.errors import PermanentError, TransientError
+from pad.common.health_server import serve as serve_health
 from pad.common.logging import correlation_id_var, log, message_id_var, setup_logging
 from pad.common.retry import RetryPolicy
 
@@ -44,6 +47,7 @@ CRASH_EXIT_CODE = 3
 @dataclass(frozen=True)
 class ConsumerSpec:
     name: str            # queue prefix and log component, e.g. "inventory"
+    health_port: int     # default local port for /health/* (containers use HEALTH_PORT=8081)
     db_schema: str       # PostgreSQL schema owning processed_messages + effect tables
     sql_package: str
     sql_file: str
@@ -59,6 +63,18 @@ class Consumer:
         self.names = QueueNames(spec.name)
         self.logger = logging.getLogger(f"pad.consumer.{spec.name}")
         self.dedup_enabled = os.environ.get("DEDUP", "on") != "off"  # "off" only to demonstrate the failure
+        # ---- observable state for /health/* (increment 4) ----
+        self.checks = {"broker": "connecting", "database": "unknown", "consuming": "no"}
+        self.ever_ready = False
+        self.processed = 0
+        self.outcomes: Counter[str] = Counter()
+        self.durations_ms: deque[float] = deque(maxlen=100)
+        self.last_message_at: float | None = None
+        self.in_flight = False
+        self.backlog: int | None = None
+        self.saturated = False
+        self.saturation_backlog = int(os.environ.get("SATURATION_BACKLOG", "50"))
+        self.stopping = False
 
     # ---- delivery handling -------------------------------------------------------------
     async def process(self, message: AbstractIncomingMessage, channel: AbstractChannel) -> str:
@@ -161,17 +177,95 @@ class Consumer:
                                                     self.settings.delivery_limit)
             log(self.logger, logging.INFO, "consumer_started", queue=self.names.main,
                 maxAttempts=self.policy.max_attempts, failPoint=self.settings.fail_point, dedup=self.dedup_enabled)
-            async with queue.iterator() as messages:
-                async for message in messages:  # sequential: preserves queue order for this consumer
-                    try:
-                        await self.process(message, channel)
-                    except Exception as exc:  # noqa: BLE001 - e.g. could not publish to retry/DLQ
-                        log(self.logger, logging.ERROR, "message_handling_failed", outcome="requeued",
-                            error=f"{type(exc).__name__}: {exc}")
-                        await message.nack(requeue=True)  # bounded by x-delivery-limit
-                    finally:
-                        correlation_id_var.set(None)
-                        message_id_var.set(None)
+            self.checks.update(broker="up", consuming="yes")
+            self.ever_ready = True
+            monitor = asyncio.create_task(self._monitor_backlog(await connection.channel()))
+            try:
+                await self._consume(queue, channel)
+            finally:
+                monitor.cancel()
+                self.checks.update(broker="down", consuming="no")
+
+    async def _consume(self, queue, channel) -> None:
+        async with queue.iterator() as messages:
+            async for message in messages:  # sequential: preserves queue order for this consumer
+                self.in_flight = True
+                started = time.perf_counter()
+                try:
+                    outcome = await self.process(message, channel)
+                except Exception as exc:  # noqa: BLE001 - e.g. could not publish to retry/DLQ
+                    log(self.logger, logging.ERROR, "message_handling_failed", outcome="requeued",
+                        error=f"{type(exc).__name__}: {exc}")
+                    await message.nack(requeue=True)  # bounded by x-delivery-limit
+                    outcome = "requeued"
+                finally:
+                    correlation_id_var.set(None)
+                    message_id_var.set(None)
+                    self.in_flight = False
+                self.processed += 1
+                self.outcomes[outcome] += 1
+                self.durations_ms.append((time.perf_counter() - started) * 1000)
+                self.last_message_at = time.time()
+                if self.stopping:
+                    break
+
+
+
+    # ---- health (increment 4) ---------------------------------------------------------
+    async def _monitor_backlog(self, channel: AbstractChannel) -> None:
+        """Every 5 s: ready-message count of the main queue (passive declare, no side effect)."""
+        while True:
+            try:
+                q = await channel.declare_queue(self.names.main, passive=True)
+                self.backlog = q.declaration_result.message_count
+            except Exception:  # noqa: BLE001
+                self.backlog = None
+            saturated = self.backlog is not None and self.backlog > self.saturation_backlog
+            if saturated != self.saturated:
+                self.saturated = saturated
+                log(self.logger, logging.WARNING if saturated else logging.INFO,
+                    "consumer_saturated" if saturated else "consumer_saturation_cleared",
+                    backlog=self.backlog, threshold=self.saturation_backlog, avgProcessingMs=self._avg_ms())
+            await asyncio.sleep(5)
+
+    async def monitor_database(self) -> None:
+        while True:
+            try:
+                async with asyncio.timeout(1):
+                    async with self.pool.connection() as conn:
+                        await conn.execute("SELECT 1")
+                self.checks["database"] = "up"
+            except Exception:  # noqa: BLE001
+                self.checks["database"] = "down"
+            await asyncio.sleep(5)
+
+    def _avg_ms(self) -> float | None:
+        return round(sum(self.durations_ms) / len(self.durations_ms), 1) if self.durations_ms else None
+
+    async def health_live(self) -> tuple[int, dict]:
+        return 200, {"status": "alive"}
+
+    async def health_ready(self) -> tuple[int, dict]:
+        """Ready = can do its job now: broker consumer attached and database reachable.
+        Saturation is NOT unreadiness (restarting a slow worker would only make the backlog worse)."""
+        if self.stopping:
+            return 503, {"status": "stopping", "checks": self.checks}
+        if not self.ever_ready:
+            return 503, {"status": "starting", "checks": self.checks}
+        ok = self.checks["broker"] == "up" and self.checks["database"] == "up" and self.checks["consuming"] == "yes"
+        return (200 if ok else 503), {"status": "ready" if ok else "not_ready", "checks": self.checks}
+
+    async def health_status(self) -> tuple[int, dict]:
+        code, ready = await self.health_ready()
+        avg = self._avg_ms()
+        return 200, {
+            "consumer": self.spec.name, "status": ready["status"], "checks": self.checks,
+            "processed": self.processed, "outcomes": dict(self.outcomes), "inFlight": self.in_flight,
+            "avgProcessingMs": avg,
+            "lastMessageAgeS": round(time.time() - self.last_message_at, 1) if self.last_message_at else None,
+            "backlog": self.backlog, "saturated": self.saturated, "saturationThreshold": self.saturation_backlog,
+            "estimatedDrainS": round(self.backlog * avg / 1000, 1) if self.backlog and avg else 0,
+        }
 
 
 async def run(spec: ConsumerSpec) -> None:
@@ -181,14 +275,44 @@ async def run(spec: ConsumerSpec) -> None:
     async with pool.connection() as conn:
         await run_migration(conn, spec.sql_package, spec.sql_file)
     consumer = Consumer(spec, settings, pool)
-    backoff = 0.5
-    while True:
-        try:
-            await consumer.consume_forever()
-        except Exception as exc:  # noqa: BLE001 - broker restart, network partition...
-            log(consumer.logger, logging.WARNING, "consumer_connection_lost", error=f"{type(exc).__name__}: {exc}",
-                retryInS=round(backoff, 2))
-            await asyncio.sleep(backoff * random.uniform(0.8, 1.2))
-            backoff = min(backoff * 2, 10)
-        else:
-            backoff = 0.5
+
+    port = int(os.environ.get("HEALTH_PORT", spec.health_port))
+    try:
+        await serve_health(port, {"/health/live": consumer.health_live, "/health/ready": consumer.health_ready,
+                                  "/health/status": consumer.health_status})
+    except OSError as exc:
+        log(consumer.logger, logging.WARNING, "health_server_unavailable", port=port, error=str(exc))
+    db_monitor = asyncio.create_task(consumer.monitor_database())
+
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+
+    async def consume_loop():
+        backoff = 0.5
+        while True:
+            try:
+                await consumer.consume_forever()
+            except Exception as exc:  # noqa: BLE001 - broker restart, network partition...
+                log(consumer.logger, logging.WARNING, "consumer_connection_lost",
+                    error=f"{type(exc).__name__}: {exc}", retryInS=round(backoff, 2))
+                await asyncio.sleep(backoff * random.uniform(0.8, 1.2))
+                backoff = min(backoff * 2, 10)
+            else:
+                backoff = 0.5
+
+    loop_task = asyncio.create_task(consume_loop())
+    await stop.wait()
+    # graceful shutdown: let the in-flight message finish (max 10 s), then stop consuming.
+    # Anything not ACKed is redelivered to another instance and absorbed by deduplication.
+    consumer.stopping = True
+    log(consumer.logger, logging.INFO, "consumer_stopping", inFlight=consumer.in_flight)
+    deadline = time.monotonic() + 10
+    while consumer.in_flight and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+    loop_task.cancel()
+    db_monitor.cancel()
+    await asyncio.gather(loop_task, db_monitor, return_exceptions=True)
+    await pool.close()
+    log(consumer.logger, logging.INFO, "consumer_stopped", processed=consumer.processed)

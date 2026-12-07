@@ -1,0 +1,26 @@
+# Captured 2026-12-07T20:21:42Z by ./scripts/chaos.sh broker-down
+
+### [20:21:42] Initial state
+{"status":"ready","checks":{"database":"up","broker":"up","cache":"up","catalog":"up"}}
+{"status": "ready", "checks": {"broker": "up", "database": "up", "consuming": "yes"}, "backlog": 0, "saturated": false, "avgProcessingMs": null, "estimatedDrainS": 0, "processed": 0}
+
+### [20:21:43] Inject: stop RabbitMQ
+
+### [20:21:48] Observe: API still accepts orders (outbox), readiness degraded, consumers not ready
+201 201 201 201 201 201 201 201 201 201 
+{"status":"degraded","checks":{"database":"up","broker":"down","cache":"up","catalog":"up"}}
+{"status": "not_ready", "checks": {"broker": "down", "database": "up", "consuming": "no"}, "backlog": 0, "saturated": false, "avgProcessingMs": null, "estimatedDrainS": 0, "processed": 0}
+outbox unpublished=10
+pad-consumer-inventory-1 unhealthy
+pad-consumer-notifications-1 unhealthy
+{"ts": "2026-12-07T20:21:43.427Z", "level": "WARNING", "component": "order-service", "event": "broker_connection_lost"}
+{"ts": "2026-12-07T20:21:49.077Z", "level": "WARNING", "component": "order-service", "event": "message_publish_failed", "correlationId": "chaos-mq-1796674902-1", "messageId": "416f56f6-fb76-498d-a9c8-ee9f6a7be755", "routingKey": "order.created", "outcome": "wi
+{"ts": "2026-12-07T20:21:49.281Z", "level": "WARNING", "component": "order-service", "event": "message_publish_failed", "correlationId": "chaos-mq-1796674902-1", "messageId": "416f56f6-fb76-498d-a9c8-ee9f6a7be755", "routingKey": "order.created", "outcome": "wi
+{"ts": "2026-12-07T20:21:49.485Z", "level": "WARNING", "component": "order-service", "event": "message_publish_failed", "correlationId": "chaos-mq-1796674902-1", "messageId": "416f56f6-fb76-498d-a9c8-ee9f6a7be755", "routingKey": "order.created", "outcome": "wi
+
+### [20:22:05] Recover: start RabbitMQ (consumers reconnect with backoff, outbox drains)
+
+### [20:22:20] Final state
+{"status":"ready","checks":{"database":"up","broker":"up","cache":"up","catalog":"up"}}
+{"status": "ready", "checks": {"broker": "up", "database": "up", "consuming": "yes"}, "backlog": 0, "saturated": false, "avgProcessingMs": 2.2, "estimatedDrainS": 0, "processed": 10}
+orders=10 inventory_processed=10 notifications=10 gateway_deliveries=10

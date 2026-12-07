@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-psql() { docker compose exec -T postgres psql -U "${POSTGRES_USER:-pad}" -d "${POSTGRES_DB:-pad}" -tA -c "$1"; }
+psql() { docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -tA -c \"$1\""; }
 step() { printf '\n=== %s ===\n' "$1"; }
 
 step "1. Initial state: stack up, inventory consumer armed with FAIL_POINT=crash_after_commit_before_ack"

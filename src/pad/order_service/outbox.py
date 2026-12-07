@@ -31,10 +31,21 @@ class OutboxRelay:
         self.connection: AbstractRobustConnection | None = None
         self._task: asyncio.Task | None = None
         self._stopping = asyncio.Event()
+        self._broker_up = False  # driven by connection callbacks and publish outcomes
 
     @property
     def broker_connected(self) -> bool:
-        return self.connection is not None and not self.connection.is_closed
+        # a robust connection that is busy reconnecting is not "closed", so is_closed alone is not enough
+        return self._broker_up and self.connection is not None and not self.connection.is_closed
+
+    def _on_close(self, *_args) -> None:
+        if self._broker_up:
+            log(logger, logging.WARNING, "broker_connection_lost")
+        self._broker_up = False
+
+    def _on_reconnect(self, *_args) -> None:
+        log(logger, logging.INFO, "broker_reconnected")
+        self._broker_up = True
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name="outbox-relay")
@@ -51,8 +62,11 @@ class OutboxRelay:
         while not self._stopping.is_set():
             try:
                 self.connection = await aio_pika.connect_robust(self.amqp_url, timeout=5)
+                self.connection.close_callbacks.add(self._on_close)
+                self.connection.reconnect_callbacks.add(self._on_reconnect)
                 channel = await self.connection.channel(publisher_confirms=True, on_return_raises=True)
                 exchange = await declare_exchange(channel)
+                self._broker_up = True
                 log(logger, logging.INFO, "broker_connected")
                 return exchange
             except Exception as exc:  # noqa: BLE001 - keep retrying, broker may be starting
@@ -63,15 +77,19 @@ class OutboxRelay:
 
     async def _run(self) -> None:
         exchange = await self._connect()
+        failures = 0
         while not self._stopping.is_set():
             try:
                 published = await self._publish_batch(exchange)
             except Exception as exc:  # noqa: BLE001
                 log(logger, logging.ERROR, "outbox_batch_failed", error=f"{type(exc).__name__}: {exc}")
                 published = 0
-            if published == 0:
+            # broker down: back off (up to 5 s, with jitter) instead of retrying every poll interval
+            failures = 0 if self._broker_up else failures + 1
+            wait = self.poll_interval if failures == 0 else min(self.poll_interval * 2 ** failures, 5) * random.uniform(0.8, 1.2)
+            if published == 0 or failures:
                 try:
-                    await asyncio.wait_for(self._stopping.wait(), timeout=self.poll_interval)
+                    await asyncio.wait_for(self._stopping.wait(), timeout=wait)
                 except asyncio.TimeoutError:
                     pass
 
@@ -104,6 +122,8 @@ class OutboxRelay:
                             timeout=5,
                         )
                     except Exception as exc:  # noqa: BLE001
+                        if not isinstance(exc, aio_pika.exceptions.DeliveryError):  # unroutable != broker down
+                            self._broker_up = False
                         await conn.execute(
                             "UPDATE orders.outbox SET publish_attempts = publish_attempts + 1, last_error = %s WHERE id = %s",
                             (f"{type(exc).__name__}: {exc}"[:500], row_id),
@@ -116,6 +136,7 @@ class OutboxRelay:
                         (row_id,),
                     )
                     published += 1
+                    self._broker_up = True
                     log(logger, logging.INFO, "message_published", routingKey=routing_key, outcome="confirmed",
                         durationMs=round((time.perf_counter() - started) * 1000, 1))
         correlation_id_var.set(None)

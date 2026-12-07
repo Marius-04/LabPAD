@@ -1,0 +1,69 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["lab*"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-contract:
+    name: unit + contract tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip }
+      - run: pip install -e '.[dev]'
+      - run: python -m pytest tests/unit tests/contract -q
+        env: { PYTHONPATH: src }
+
+  integration:
+    name: integration + failure scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: unit-contract
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip }
+      - run: pip install -e '.[dev]'
+      # same procedure as locally: config from .env.example, per-run random secrets, infra via compose
+      - run: cp .env.example .env && ./scripts/init-secrets.sh
+      - run: docker compose up -d --wait postgres rabbitmq redis
+      - run: python -m pytest tests/integration -q
+        env: { PYTHONPATH: src }
+      - if: failure()
+        run: docker compose logs --no-color --tail 200
+
+  e2e:
+    name: build images, start full stack, smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: unit-contract
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: cp .env.example .env && ./scripts/init-secrets.sh
+      - run: docker compose config -q
+      - run: docker compose up -d --build --wait --wait-timeout 180
+      - run: ./scripts/smoke.sh
+        env: { PY: python3 }
+      - name: no secret value in images, env or logs
+        run: |
+          for s in secrets/postgres_password secrets/rabbitmq_password; do
+            v=$(cat "$s")
+            ! docker compose logs 2>&1 | grep -qF "$v"
+            ! docker inspect $(docker compose ps -q) --format '{{json .Config.Env}}' | grep -qF "$v"
+            ! docker run --rm --entrypoint sh pad-app:latest -c "grep -rqsF '$v' /app"
+          done
+      - if: failure()
+        run: docker compose ps && docker compose logs --no-color --tail 200
+      - if: always()
+        run: docker compose down -v

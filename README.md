@@ -25,6 +25,8 @@ Client ──► nginx :8000 ──► Order Service ×2 ──► PostgreSQL (o
 ```
 Diagrame detaliate: [lab1](docs/lab1/diagram.md) · [lab2](docs/lab2/diagram.md) · [lab3](docs/lab3/diagram.md) · [lab4](docs/lab4/diagram.md)
 
+**Site (deploy pe GitHub Pages):** https://marius-04.github.io/LabPAD/ — vezi [docs/lab4/deploy.md](docs/lab4/deploy.md).
+
 ## Pornire rapidă
 Cerințe: Docker Desktop, Python ≥ 3.12, `make`.
 

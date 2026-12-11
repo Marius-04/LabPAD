@@ -76,6 +76,16 @@
     </section>
 
     <section>
+      <h2>Deploy</h2>
+      <p>
+        Această pagină este publicată automat: la fiecare <code>git push</code> pe <code>main</code> care modifică
+        folderul <code>site/</code>, workflow-ul <code>.github/workflows/pages.yml</code> o construiește și o publică
+        pe GitHub Pages. Versiunea din subsol (hash-ul commit-ului și ora) se schimbă la fiecare deploy.
+      </p>
+      <pre>git commit → git push → GitHub Actions (build + stamp) → GitHub Pages</pre>
+    </section>
+
+    <section>
       <h2>Rulare locală</h2>
       <pre>make setup     # venv, dependențe, .env, secrete aleatoare
 make up        # build + pornire, așteaptă ca toate containerele să fie healthy

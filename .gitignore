@@ -11,3 +11,9 @@ dist/
 .DS_Store
 secrets/*
 !secrets/README.md
+
+# per-lab snapshots exported from the tags (make lab-folders); the tags are the source of truth
+/lab1/
+/lab2/
+/lab3/
+/lab4/

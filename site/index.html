@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PAD — sistem distribuit rezilient de procesare a comenzilor</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <p class="eyebrow">Programarea aplicațiilor distribuite · proiect longitudinal</p>
+      <h1>Sistem distribuit rezilient de procesare a comenzilor</h1>
+      <p class="lead">
+        Un sistem de comenzi format din mai multe servicii care comunică prin HTTP și prin cozi de mesaje,
+        construit în 4 incremente pentru a demonstra cum rămâne corect și disponibil atunci când
+        componente individuale devin lente, cad sau pierd mesaje.
+      </p>
+      <p class="stack">Python 3.13 · FastAPI · PostgreSQL 17 · RabbitMQ 4 · Redis 7 · nginx · Docker Compose · GitHub Actions</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section>
+      <h2>Arhitectura</h2>
+      <pre class="diagram">Client ──► nginx :8000 ──► Order Service ×2 ──► PostgreSQL (comenzi + outbox)
+                                │   │
+                                │   └─ cache Redis ── nginx :8080 ──► Catalog ×2 (prețuri)
+                                └─ outbox relay ──► RabbitMQ (orders.events)
+                                                       ├──► consumer-inventory      (rezervări)
+                                                       └──► consumer-notifications ──HTTP──► Notification Gateway</pre>
+    </section>
+
+    <section>
+      <h2>Incrementele</h2>
+      <div class="cards">
+        <article class="card">
+          <span class="tag">lab1-v1.0</span>
+          <h3>1. Mesagerie fiabilă</h3>
+          <p>ACK/NACK, retry cu backoff, deduplicare, ordonare, DLQ, outbox tranzacțional, consumator idempotent.</p>
+          <p class="scenario"><b>Eșec demonstrat:</b> consumatorul cade după efect, înainte de ACK — mesajul e reprocesat fără efect dublu.</p>
+        </article>
+        <article class="card">
+          <span class="tag">lab2-v1.0</span>
+          <h3>2. RPC și contracte</h3>
+          <p>Contracte versionate (v1/v2), deadline, anulare, idempotency key, fallback v2→v1.</p>
+          <p class="scenario"><b>Eșec demonstrat:</b> răspunsul se pierde după operația la distanță — retry-ul nu dublează notificarea.</p>
+        </article>
+        <article class="card">
+          <span class="tag">lab3-v1.0</span>
+          <h3>3. Cache și reziliență</h3>
+          <p>Reverse proxy, load balancing, cache cu TTL și invalidare, timeout, backoff + jitter, circuit breaker, bulkhead.</p>
+          <p class="scenario"><b>Eșec demonstrat:</b> catalogul lent sau căzut sub încărcare — latența rămâne controlată.</p>
+        </article>
+        <article class="card">
+          <span class="tag">lab4-v1.0</span>
+          <h3>4. Livrare și diagnostic</h3>
+          <p>Containere, configurație externă, secrete, health/readiness, loguri JSON structurate, CI, deploy.</p>
+          <p class="scenario"><b>Eșec demonstrat:</b> latență, broker căzut, worker saturat — vizibile și recuperate automat.</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <h2>Rezultat măsurat — catalog lent sub încărcare (lab 3)</h2>
+      <p>40 de utilizatori concurenți, 20 s pe fază, <code>POST /v1/orders</code> prin nginx. Latențe în ms.</p>
+      <table>
+        <thead><tr><th>Fază</th><th>RPS</th><th>p50</th><th>p95</th><th>p99</th></tr></thead>
+        <tbody>
+          <tr><td>catalog sănătos</td><td>155.8</td><td>142.9</td><td>610.2</td><td>966.8</td></tr>
+          <tr class="bad"><td>catalog lent 1,5 s, <b>fără</b> reziliență</td><td>10.2</td><td>3147.0</td><td>4562.0</td><td>4680.7</td></tr>
+          <tr class="good"><td>catalog lent 1,5 s, <b>cu</b> reziliență</td><td>172.8</td><td>120.1</td><td>635.4</td><td>874.4</td></tr>
+          <tr class="good"><td>catalog căzut, cu reziliență</td><td>205.3</td><td>101.2</td><td>483.4</td><td>843.8</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Rulare locală</h2>
+      <pre>make setup     # venv, dependențe, .env, secrete aleatoare
+make up        # build + pornire, așteaptă ca toate containerele să fie healthy
+make verify    # smoke test end-to-end
+make down      # oprire</pre>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p>Deploy automat cu GitHub Actions → GitHub Pages la fiecare commit pe <code>main</code>.</p>
+      <p class="build">Versiune: <code id="commit">__COMMIT__</code> · publicat la <code id="built">__BUILD_TIME__</code></p>
+    </div>
+  </footer>
+</body>
+</html>
